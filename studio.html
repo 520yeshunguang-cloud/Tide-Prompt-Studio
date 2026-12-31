@@ -1425,10 +1425,10 @@ function indexTerms(){
   const item=dict[i];
   dictIndex.set(item,i);
   item._en=foldText(item.en);item._zh=foldText(item.zh);item._al=item.alias?foldText(item.alias):'';
-  item._hay=foldText([item.en,item.zh,item.alias||'',item.tip||'',cats[item.cat]||'',item.topic||'',item.cat==='extra'?'性爱 sex':'',item.solo?'单人自慰 自卫 手淫 自我爱抚 masturbation solo':''].join(' '));
+  item._hay=foldText([item.en,item.zh,item.folder,item.kindLabel,item.alias||'',item.tip||'',cats[item.cat]||'',item.topic||'',item.cat==='extra'?'性爱 sex':'',item.solo?'单人自慰 自卫 手淫 自我爱抚 masturbation solo':''].join(' '));
   const key=norm(item.en.replace(/_/g,' '));
   if(usableZh(item.zh)&&norm(item.en)!==norm(item.zh)&&!learnedZh.has(key))learnedZh.set(key,item.zh);
-  for(const k of [item.en,item.zh,item.alias])if(k&&!lookup.has(norm(k)))lookup.set(norm(k),item);
+  for(const k of [item.en,item.zh,item.folder,item.kindLabel,item.alias])if(k&&!lookup.has(norm(k)))lookup.set(norm(k),item);
  }
 }
 indexTerms();
@@ -1754,6 +1754,31 @@ function pngRead(arr){
  if(meta.has('parameters'))return fromText(meta.get('parameters'));throw Error('未找到支持的 PNG 提示词元数据。不是通过看图反推。')
 }
 
+const userAxes={folder:'分类',kindLabel:'类别'}, userPick={folder:null,kindLabel:null};
+function cleanAxis(s){return typeof s==='string'?s.trim().slice(0,32):''}
+function userLabels(x){return Object.fromEntries(Object.keys(userAxes).map(k=>[k,cleanAxis(x[k])]))}
+function userValues(k,rows=prefs.custom){return [...new Set(rows.map(x=>cleanAxis(x[k])))].sort((a,b)=>a.localeCompare(b,'zh'))}
+function axisFields(x){
+ return '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">'+Object.entries(userAxes).map(([k,t])=>field(t+' · 可直接新建',inp('uc'+k,x?cleanAxis(x[k]):userPick[k]||'',k==='folder'?'如：服饰':'如：材质','maxlength="32" list="opts'+k+'"')+'<datalist id="opts'+k+'">'+userValues(k).filter(Boolean).map(n=>'<option value="'+esc(n)+'"></option>').join('')+'</datalist>')).join('')+'</div>'
+}
+function readAxes(){let a=userLabels({folder:$('#ucfolder').value,kindLabel:$('#uckindLabel').value});Object.assign(userPick,{folder:null,kindLabel:null});return a}
+function userRows(){
+ let rows=prefs.custom;
+ for(const k of Object.keys(userAxes)){
+  if(!userValues(k,rows).includes(userPick[k]))userPick[k]=null;
+  if(userPick[k]!==null)rows=rows.filter(x=>cleanAxis(x[k])===userPick[k])
+ }
+ return rows
+}
+function axisBar(){
+ const sub=prefs.custom.filter(x=>userPick.folder===null||cleanAxis(x.folder)===userPick.folder);
+ return '<div class="line" style="margin:12px 0;flex-wrap:wrap">'+Object.entries(userAxes).map(([k,t])=>'<select aria-label="'+t+'" id="us'+k+'" style="min-width:0;flex:1;padding:7px;border-radius:8px;color:inherit;background:transparent;border:1px solid #8499ad55"><option value="*">全部'+t+'</option>'+userValues(k,k==='folder'?prefs.custom:sub).map(n=>'<option value=":'+esc(n)+'" '+(n===userPick[k]?'selected':'')+'>'+esc(n||'未设'+t)+'</option>').join('')+'</select>').join('')+click('ucReset','重置','','plain')+(userRows().length?click('ucMove','整理 '+userRows().length+' 条','','plain'):'')+'</div>'
+}
+document.addEventListener('change',e=>{
+ for(const k of Object.keys(userAxes))if(e.target.id==='us'+k){
+ userPick[k]=e.target.value==='*'?null:e.target.value.slice(1);if(k==='folder')userPick.kindLabel=null;library()
+ }
+});
 const click=(a,label,icon='',classes='',data='',title='')=>'<button type="button" class="'+classes+'" data-a="'+a+'" data-v="'+esc(data)+'"'+(title?' title="'+esc(title)+'" aria-label="'+esc(title)+'"':'')+'>'+(icon?I(icon):'')+label+'</button>';
 const tiny=(a,ico,title,v='')=>click(a,'',ico,'ico',v,title);
 addSceneNotes();
@@ -1859,7 +1884,7 @@ function library(){
    };
    arr=arr.filter(x=>kws.every(k=>x._hay.includes(k))).map((x,i)=>[x,rank(x),i]).sort((a,b)=>a[1]-b[1]||a[2]-b[2]).map(v=>v[0]);
   }else if(page==='fav')arr=dict.filter(fav);
-  else if(page!=='all')arr=dict.filter(x=>x.cat===page);
+  else if(page==='user')arr=userRows();else if(page!=='all')arr=dict.filter(x=>x.cat===page);
   if(inNormalCat){
    const info=catTopicsOf(arr);
    if(info){
@@ -1877,7 +1902,7 @@ function library(){
  selectedMap=new Map();for(const k of ['n','p'])for(const y of pr[k])selectedMap.set(marker(y.en),k);
  favSet=new Set(prefs.favs);
  let html='<div class="navstrip">'+bar+'<div class="dest">'+click('target','正向','','','p','将新词写入正向')+click('target','负向','','','n','将新词写入负向')+'</div></div>';
- if(inAdult)html+=adultFilters();
+ if(page==='user'&&!filter)html+=axisBar();else if(inAdult)html+=adultFilters();
  else if(catBar)html+=catBar;
  if(!Object.keys(groups).length)html+='<div class="empty">'+I(page==='fav'?'star':'search',32)+'<h3>'+(filter?'暂时没找到匹配词':page==='fav'?'还没有收藏':'创建自己的术语')+'</h3><p>'+(filter?'试试更短的关键词，或添加自建词。':page==='fav'?'将鼠标放在词卡上，点亮星标即可收藏。':'把常用角色、服装、灯光或一整句描述收进来。')+'</p>'+click('add','添加自建词','plus','btn')+'</div>';
  for(const [groupName,items] of Object.entries(groups)){
@@ -1890,7 +1915,7 @@ function library(){
 function syncTarget(){for(const el of $$('.dest button'))el.setAttribute('aria-pressed',String(side===el.dataset.v))}
 function card(x){
  let i=dictIndex.get(x)??dict.indexOf(x),s=selectedMap.get(marker(x.en))||'',on=favSet.has(norm(x.en));
- return '<div class="word '+s+'">'+click('word','<span>'+esc(x.zh)+'</span><small>'+esc(x.en)+'</small><i class="mark">'+I(s?'check':'plus',14)+'</i>','','wordbtn',i,x.zh+' · '+x.en+'\n'+(x.tip||'')+'\n单击选择 · 右键详情')+click('fav','', 'star','fav '+(on?'lit':''),i,on?'取消收藏':'收藏')+click('detail','','more','det',i,'用法与详情')+'</div>'
+ return '<div class="word '+s+'">'+click('word','<span>'+esc(x.zh)+'</span><small>'+esc([x.folder,x.kindLabel,x.en].filter(Boolean).join(' · '))+'</small><i class="mark">'+I(s?'check':'plus',14)+'</i>','','wordbtn',i,x.zh+' · '+x.en+'\n'+(x.tip||'')+'\n单击选择 · 右键详情')+click('fav','', 'star','fav '+(on?'lit':''),i,on?'取消收藏':'收藏')+click('detail','','more','det',i,'用法与详情')+'</div>'
 }
 function setPage(p){
  page=p;catTopic='all';filter='';$('#search').value='';$('#main').scrollTop=0;showNav(false);rail();banner();library();mobile(false)
@@ -2166,7 +2191,7 @@ function customForm(x,v){
  const isCustom=v&&v.startsWith('c');
  dialog(isCustom?'编辑自建词':v?'编辑词块':'自建词条',field('英文 / 原文',inp('enval',x?.en||'','如 cinematic lighting','maxlength="3000"'))+
  field('中文显示名',inp('zhval',x?(isCustom?x.zh:displayZh(x)):'','如 电影感光影','maxlength="1000"'))+
- ((!v||isCustom)?field('搭配笔记（可选）',inp('tipval',x?.tip||'','分类、含义、使用建议…','maxlength="800"')):'')+
+ ((!v||isCustom)?axisFields(x)+field('搭配笔记（可选）',inp('tipval',x?.tip||'','分类、含义、使用建议…','maxlength="800"')):'')+
  '<p class="note">'+(isCustom?'修改自建词库中的该词条，不影响已写进草稿的历史副本。':v?'只修改当前稿件中的这个词块。':'原文与中文至少填写一项。自建词会保存在这台设备上。')+'</p>'+foot(second('dismiss','取消')+primary('setword',v?'应用修改':'加入自建词',v||'')));
  $('#enval').focus()
 }
@@ -2375,7 +2400,7 @@ function shortcutsUI(){
 }
 function bulkCustomUI(){
  dialog('批量录入自建词',
-  field('每行一条（格式：英文 | 中文 | 备注，备注可省）','<textarea id="bulkCustomTxt" spellcheck="false" style="height:170px" placeholder="golden rim light | 金色轮廓光 | 适合逆光&#10;celestial halo | 星环光晕&#10;velvet ribbon | 丝绒发带"></textarea>')+
+  axisFields()+field('每行一条（格式：英文 | 中文 | 备注，备注可省）','<textarea id="bulkCustomTxt" spellcheck="false" style="height:170px" placeholder="golden rim light | 金色轮廓光 | 适合逆光&#10;celestial halo | 星环光晕&#10;velvet ribbon | 丝绒发带"></textarea>')+
   '<p class="note">自动跳过已存在的词条，最多一次导入 200 条。也支持直接拖入「自建词库 JSON」文件。</p>'+
   foot(second('dismiss','取消')+primary('bulkCustomSave','批量加入自建词','','plus')));
  $('#bulkCustomTxt').focus();
@@ -2400,7 +2425,7 @@ async function openFile(f){
    for(const x of val.custom){
     const en=String(x?.en||'').trim(),zh=String(x?.zh||en).trim();
     if(!en||have.has(norm(en)))continue;
-    have.add(norm(en));fresh.push({en:en.slice(0,3000),zh:zh.slice(0,1000),cat:'user',tip:String(x?.tip||'').slice(0,800)})
+    have.add(norm(en));fresh.push({en:en.slice(0,3000),zh:zh.slice(0,1000),cat:'user',...userLabels(x),tip:String(x?.tip||'').slice(0,800)})
    }
    if(!fresh.length)return toast('该自建词包中的词条已全部存在');
    if(prefs.custom.length+fresh.length>2000)throw Error('合并将超过 2000 条自建词上限');
@@ -2408,7 +2433,7 @@ async function openFile(f){
   }
   if(val?.tideBackup===1){
    let v=val.data;
-   tmp={night:!!v.night,adult:!!v.adult,slide:0,project:validate(v.project),custom:v.custom.slice(0,2000).map(x=>({en:String(x.en),zh:String(x.zh),cat:'user',tip:String(x.tip||'')})),favs:v.favs.map(String),drafts:v.drafts.map(z=>({when:+z.when,r:validate(z.r)}))};
+   tmp={night:!!v.night,adult:!!v.adult,slide:0,project:validate(v.project),custom:v.custom.slice(0,2000).map(x=>({en:String(x.en),zh:String(x.zh),cat:'user',...userLabels(x),tip:String(x.tip||'')})),favs:v.favs.map(String),drafts:v.drafts.map(z=>({when:+z.when,r:validate(z.r)}))};
    Object.assign(tmp,readTemplatePrefs(v),{autoLearn:v.autoLearn!==false,foldNav:v.foldNav===true,foldArt:v.foldArt===true,listView:v.listView===true,dense:v.dense===true,groupChips:v.groupChips===true,editorShare:validShare(v.editorShare)});
    return dialog('恢复工作区','<p>备份含 '+tmp.drafts.length+' 个草稿、'+tmp.custom.length+' 个自建词、'+tmp.templates.length+' 套个人模板和 '+tmp.templateStars.length+' 个模板收藏。恢复将覆盖当前工作区，不能撤销。</p>'+foot(second('dismiss','取消')+primary('restore','确认覆盖')))
   }
@@ -2428,16 +2453,24 @@ function toolAction(a,v,el){
  if(a.startsWith('hub'))return hubAction(a,v);
  if(a.startsWith('comfy'))return comfyAction(a,v);
  if(a==='modules'||a.startsWith('mod'))return modAction(a,v);
+ if(a==='ucReset'){userPick.folder=userPick.kindLabel=null;return library()}
+ if(a==='ucMove')return dialog('整理当前筛选的 '+userRows().length+' 条自建词',axisFields()+'<p class="note">仅修改勾选的项目。输入新名称可批量改名，留空可清除。</p><label><input type="checkbox" id="moveF"> 修改分类</label>　<label><input type="checkbox" id="moveK"> 修改类别</label>'+foot(second('dismiss','取消')+primary('ucSave','确认整理')));
+ if(a==='ucSave'){
+ let rows=userRows(),f=$('#moveF').checked,k=$('#moveK').checked;
+ if(!f&&!k)return report('请勾选要修改的项目');
+ let labels=readAxes();for(let x of rows){if(f)x.folder=labels.folder;if(k)x.kindLabel=labels.kindLabel}
+ indexTerms();persist();closeDia();library();return toast('已整理 '+rows.length+' 条')
+ }
  if(a==='bulkCustom')return bulkCustomUI();
  if(a==='bulkCustomSave'){
-  const lines=($('#bulkCustomTxt')?.value||'').split('\n').map(s=>s.trim()).filter(Boolean).slice(0,200);
+  const tags=readAxes();const lines=($('#bulkCustomTxt')?.value||'').split('\n').map(s=>s.trim()).filter(Boolean).slice(0,200);
   if(!lines.length)return report('请先输入至少一行词条');
   const have=new Set(dict.map(x=>norm(x.en))),fresh=[];
   for(const line of lines){
    const parts=line.split(/[|｜\t]/).map(s=>s.trim());
    const en=parts[0],zh=parts[1]||en,tip=parts[2]||'批量录入';
    if(!en||have.has(norm(en)))continue;
-   have.add(norm(en));fresh.push({en:en.slice(0,3000),zh:zh.slice(0,1000),cat:'user',tip:tip.slice(0,800)})
+   have.add(norm(en));fresh.push({en:en.slice(0,3000),zh:zh.slice(0,1000),cat:'user',...tags,tip:tip.slice(0,800)})
   }
   if(!fresh.length)return report('所有词条均已存在于词库中');
   if(prefs.custom.length+fresh.length>2000)return report('将超过 2000 条自建词上限，请减少行数');
@@ -2477,13 +2510,13 @@ function toolAction(a,v,el){
    const idx=+v.slice(1),old=prefs.custom[idx];if(!old)break;
    const nextEn=en||zh,nextZh=zh||en;
    if(norm(nextEn)!==norm(old.en)&&lookup.has(norm(nextEn)))return report('该原文已存在，请更换名称。');
-   prefs.custom[idx]={en:nextEn,zh:nextZh,cat:'user',tip:$('#tipval').value.trim()};
+   prefs.custom[idx]={en:nextEn,zh:nextZh,cat:'user',...readAxes(),tip:$('#tipval').value.trim()};
    indexTerms();persist();closeDia();library();rail();toast('已更新自建词');break
   }
   if(v){let x=pr[v[0]][+v.slice(1)];commit(()=>{x.en=en||zh;x.zh=zh||en});closeDia();break}
   if(lookup.has(norm(en||zh)))return report('原文已存在，可直接搜索使用。');
   if(prefs.custom.length>=2000)return report('自建词已满 2000 条，请先整理。');
-  prefs.custom.unshift({en:en||zh,zh:zh||en,cat:'user',tip:$('#tipval').value.trim()});indexTerms();persist();closeDia();setPage('user');toast('已保存，点击词卡即可添加');break
+  prefs.custom.unshift({en:en||zh,zh:zh||en,cat:'user',...readAxes(),tip:$('#tipval').value.trim()});indexTerms();persist();closeDia();setPage('user');toast('已保存，点击词卡即可添加');break
  }
  case 'delcustom':prefs.custom.splice(+v,1);indexTerms();persist();closeDia();library();rail();toast('已删除自建词，现有稿件不变');break;
  case 'copyword':copy(dict[+v].en);break;
